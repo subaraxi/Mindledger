@@ -79,3 +79,7 @@ python3 -m unittest discover -s tests -t .
 - The one-line `claim` and the branch names are the AI's words. The quote is the speaker's. Claims whose wording drifts from their quote are flagged "check wording".
 - "Filler" labels come from the model; they are listed per video in `data/claims/<id>.json` for review.
 - Subtitles and full transcripts are the creator's work; they stay out of git (`.gitignore`).
+
+## License
+
+MIT, see [LICENSE](LICENSE). This covers the code only. Transcripts, claims and other output made from a channel are the creator's words and are not part of this repository.
