@@ -1,0 +1,20 @@
+# Downloaded subtitles and full transcripts are the creator's words in full: keep them local.
+data/raw/
+data/transcripts/
+data/cache/
+# Large run output; regenerate with: python3 -m mindledger pilot ...
+data/*.log
+__pycache__/
+*.pyc
+# Downloaded tool (fetched by the setup step, not part of the source)
+tools/yt-dlp
+data/audio/
+.venv/
+# Copy of the caption-based pilot (3 Dec 2026), kept for comparison with Whisper
+data/captions_run/
+data/scratch_whisper/
+# Public repo = code only (decided 9 Dec 2026): no run output, no answers, no personal hand-over notes
+data/
+out/
+START HERE.md
+.claude/

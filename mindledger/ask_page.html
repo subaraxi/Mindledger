@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mindledger: ask with proof</title>
+<style>
+  :root { --ink:#1d1d1f; --mute:#6b6b70; --line:#d9d9de; --code:#1f7a4d; --codebg:#e8f5ee; --ai:#6b3fa0; --aibg:#f1ebf8;
+          --you:#0b5cad; --youbg:#e7f0fa; --bad:#a3261b; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:16px/1.5 system-ui, sans-serif; color:var(--ink); background:#fafafa; }
+  main { max-width:1060px; margin:0 auto; padding:24px 20px 60px; }
+  h1 { font-size:24px; margin:0 0 4px; } h2 { font-size:18px; margin:28px 0 8px; }
+  .sub { color:var(--mute); margin:0 0 16px; }
+  svg { width:100%; height:auto; background:#fff; border:1px solid var(--line); border-radius:8px; }
+  svg text { font:13px system-ui, sans-serif; } svg .t { font-weight:600; } svg .m { font-family:ui-monospace, monospace; font-size:12px; }
+  .ask { display:flex; gap:8px; margin:20px 0 6px; }
+  .ask input { flex:1; font-size:17px; padding:10px 12px; border:1px solid #b9b9c0; border-radius:6px; }
+  .ask button { font-size:17px; padding:10px 20px; border:0; border-radius:6px; background:var(--you); color:#fff; cursor:pointer; }
+  .ask button:disabled { opacity:.5; cursor:wait; }
+  #status { color:var(--mute); min-height:24px; }
+  #status.err { color:var(--bad); }
+  .cols { display:grid; grid-template-columns: 1fr 260px; gap:24px; }
+  @media (max-width:800px) { .cols { grid-template-columns:1fr; } }
+  .summary li { margin:6px 0; } .ref { color:var(--you); text-decoration:none; font-size:13px; margin-left:2px; }
+  .label { display:inline-block; font-size:12px; padding:1px 6px; border-radius:4px; margin-right:6px; }
+  .label.ai { background:var(--aibg); color:var(--ai); } .label.code { background:var(--codebg); color:var(--code); }
+  .q { background:#fff; border:1px solid var(--line); border-left:4px solid var(--code); border-radius:6px; padding:10px 12px; margin:10px 0; }
+  .q.hit { outline:2px solid var(--you); }
+  .q .meta { font-size:13px; color:var(--mute); } .q blockquote { margin:6px 0; font-size:16px; }
+  .q a { color:var(--you); }
+  .notfound { background:#fff; border:1px solid var(--line); border-left:4px solid var(--bad); border-radius:6px; padding:10px 14px; }
+  table { border-collapse:collapse; } td { padding:2px 12px 2px 0; } td.n { text-align:right; font-variant-numeric:tabular-nums; }
+  .removed { font-size:14px; color:var(--mute); }
+  aside ul { list-style:none; padding:0; margin:0; } aside li { margin:0 0 6px; }
+  aside button { all:unset; cursor:pointer; color:var(--you); } aside .n { color:var(--mute); font-size:13px; }
+</style>
+</head>
+<body>
+<main>
+<h1>Ask with proof</h1>
+<p class="sub">Answers come only from the speaker's own words in the videos you processed. Every quote is checked again, word for word, before you see it.</p>
+
+<!-- How it works: what you press, which program runs, which files are read or written, what you see. -->
+<svg viewBox="0 0 1000 330" role="img" aria-label="How a question is answered">
+  <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#888"/></marker></defs>
+  <!-- row 1 -->
+  <rect x="10" y="20" width="170" height="92" rx="8" fill="#e7f0fa" stroke="#0b5cad"/>
+  <text x="22" y="44" class="t" fill="#0b5cad">1. You</text>
+  <text x="22" y="66">type a question, press</text>
+  <text x="22" y="86">Ask (or Enter)</text>
+  <text x="22" y="104" class="m">POST /api/ask</text>
+
+  <rect x="210" y="20" width="180" height="92" rx="8" fill="#e8f5ee" stroke="#1f7a4d"/>
+  <text x="222" y="44" class="t" fill="#1f7a4d">2. Local server (code)</text>
+  <text x="222" y="66" class="m">python3 -m mindledger</text>
+  <text x="222" y="82" class="m">serve → mindledger/ask.py</text>
+  <text x="222" y="102">saved before? answer free</text>
+
+  <rect x="420" y="20" width="180" height="92" rx="8" fill="#f1ebf8" stroke="#6b3fa0"/>
+  <text x="432" y="44" class="t" fill="#6b3fa0">3. claude -p, call 1 (AI)</text>
+  <text x="432" y="66">picks map groups from</text>
+  <text x="432" y="82" class="m">data/map/tree.json</text>
+  <text x="432" y="102">+ extra search words</text>
+
+  <rect x="630" y="20" width="170" height="92" rx="8" fill="#e8f5ee" stroke="#1f7a4d"/>
+  <text x="642" y="44" class="t" fill="#1f7a4d">4. Word search (code)</text>
+  <text x="642" y="66">BM25 over</text>
+  <text x="642" y="82" class="m">data/ledger/claims.jsonl</text>
+  <text x="642" y="102">→ up to 400 candidates</text>
+
+  <rect x="830" y="20" width="160" height="92" rx="8" fill="#f1ebf8" stroke="#6b3fa0"/>
+  <text x="842" y="44" class="t" fill="#6b3fa0">5. claude -p, call 2</text>
+  <text x="842" y="66">picks quotes from</text>
+  <text x="842" y="82">candidates, writes</text>
+  <text x="842" y="102">summary citing them</text>
+  <!-- row 2 -->
+  <rect x="740" y="190" width="250" height="110" rx="8" fill="#e8f5ee" stroke="#1f7a4d" stroke-width="2"/>
+  <text x="752" y="214" class="t" fill="#1f7a4d">6. The check (code decides)</text>
+  <text x="752" y="236">keep a quote only if it was a</text>
+  <text x="752" y="254">candidate AND is found again in</text>
+  <text x="752" y="272" class="m">data/transcripts/&lt;id&gt;.json</text>
+  <text x="752" y="290">drop summary lines citing others</text>
+
+  <rect x="450" y="190" width="250" height="110" rx="8" fill="#e8f5ee" stroke="#1f7a4d"/>
+  <text x="462" y="214" class="t" fill="#1f7a4d">7. Saved (code)</text>
+  <text x="462" y="236" class="m">data/answers/&lt;hash&gt;.json</text>
+  <text x="462" y="258">nothing kept? count each word</text>
+  <text x="462" y="276">in all spoken sentences</text>
+
+  <rect x="10" y="190" width="400" height="110" rx="8" fill="#e7f0fa" stroke="#0b5cad"/>
+  <text x="22" y="214" class="t" fill="#0b5cad">8. You see, below</text>
+  <text x="22" y="236">summary lines [1] [2] … (AI wording, purple label)</text>
+  <text x="22" y="256">each quote: date, video, time, link to that second</text>
+  <text x="22" y="276">what the check removed, and why</text>
+  <text x="22" y="294">or NOT FOUND + the word counts</text>
+
+  <g stroke="#888" stroke-width="1.6" fill="none" marker-end="url(#a)">
+    <path d="M180,66 H206"/><path d="M390,66 H416"/><path d="M600,66 H626"/><path d="M800,66 H826"/>
+    <path d="M910,112 V186"/><path d="M740,245 H704"/><path d="M450,245 H414"/>
+  </g>
+  <text x="300" y="322" fill="#6b6b70">Green = plain code (decides). Purple = AI (only proposes). Blue = you.</text>
+</svg>
+
+<form class="ask" id="f">
+  <input id="q" placeholder="e.g. What does he think about psychiatrists?" maxlength="500" autofocus>
+  <button id="b">Ask</button>
+</form>
+<div id="status"></div>
+
+<div class="cols">
+  <section id="out"></section>
+  <aside><h2>Asked before (free)</h2><ul id="past"></ul></aside>
+</div>
+</main>
+<script>
+const $ = (s) => document.querySelector(s);
+function el(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) { if (k === "class") e.className = v; else e.setAttribute(k, v); }
+  for (const k of kids) e.append(k instanceof Node ? k : document.createTextNode(String(k)));
+  return e;
+}
+function status(text, err = false) { const s = $("#status"); s.textContent = text; s.className = err ? "err" : ""; }
+
+function show(r) {
+  const out = $("#out"); out.replaceChildren();
+  out.append(el("h2", {}, r.question));
+  if (!r.quotes.length) {
+    const o = r.outside;
+    const box = el("div", { class: "notfound" },
+      el("p", {}, el("b", {}, "NOT FOUND"), ` among the ${r.candidates} claims (of ${r.claims_total}) picked by map groups + word search.`),
+      el("p", {}, `Limit: ${o.unaccounted} of ${o.sentences} spoken sentences are in no claim and ${o.filler} were marked filler.`));
+    if (r.word_counts) {
+      box.append(el("p", {}, el("span", { class: "label code" }, "code"),
+        `Sentences containing each word, over all ${r.sentences_total} spoken sentences of ${o.videos} videos (filler included):`));
+      const t = el("table");
+      for (const [w, n] of Object.entries(r.word_counts)) t.append(el("tr", {}, el("td", {}, w), el("td", { class: "n" }, n)));
+      box.append(t);
+    }
+    out.append(box);
+  } else {
+    out.append(el("p", {}, el("span", { class: "label ai" }, "AI summary"), "every line cites quotes below that code re-checked"));
+    const ul = el("ul", { class: "summary" });
+    for (const l of r.lines) {
+      const li = el("li", {}, l.text, " ");
+      for (const n of l.refs) {
+        const a = el("a", { class: "ref", href: `#q${n}` }, `[${n}]`);
+        a.onclick = (ev) => { ev.preventDefault(); const q = $(`#q${n}`); document.querySelectorAll(".q.hit").forEach(x => x.classList.remove("hit")); q.classList.add("hit"); q.scrollIntoView({ behavior: "smooth", block: "center" }); };
+        li.append(a);
+      }
+      ul.append(li);
+    }
+    out.append(ul);
+    out.append(el("h2", {}, `Proof: ${r.quotes.length} quotes, each found word for word in its transcript (oldest first)`));
+    for (const q of r.quotes) {
+      out.append(el("div", { class: "q", id: `q${q.n}` },
+        el("div", { class: "meta" }, `[${q.n}] ${q.date} · ${q.title} · at ${q.at}`),
+        el("blockquote", {}, `“${q.quote}”`),
+        el("a", { href: q.link, target: "_blank", rel: "noopener" }, `Watch at ${q.at} ↗`)));
+    }
+  }
+  const rm = [...r.dropped.map(x => `claim ${x.id}: ${x.reason}`), ...r.dropped_summary.map(x => `summary “${x.text}”: ${x.reason}`)];
+  if (rm.length) {
+    out.append(el("h2", {}, "Removed by the check"));
+    const u = el("ul", { class: "removed" }); rm.forEach(x => u.append(el("li", {}, x))); out.append(u);
+  }
+}
+
+async function loadPast() {
+  const r = await fetch("/api/answers"); const list = await r.json();
+  const ul = $("#past"); ul.replaceChildren();
+  for (const a of list) {
+    const b = el("button", {}, a.question); b.onclick = () => { $("#q").value = a.question; ask(); };
+    ul.append(el("li", {}, b, " ", el("span", { class: "n" }, a.found ? `${a.found} quotes` : "not found")));
+  }
+}
+
+async function ask() {
+  const q = $("#q").value.trim(); if (!q) return;
+  $("#b").disabled = true;
+  status("Asking… a new question takes 2 Claude calls on your plan, about 10–40 seconds.");
+  const t0 = Date.now();
+  try {
+    const r = await fetch("/api/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question: q }) });
+    const j = await r.json();
+    if (!r.ok) { status(j.error, true); return; }
+    show(j);
+    status(j.from_saved ? "Answered from a saved answer (no Claude calls)." : `Answered in ${Math.round((Date.now() - t0) / 1000)} s and saved.`);
+    loadPast();
+  } catch (e) { status("Could not reach the server. Is python3 -m mindledger serve still running?", true); }
+  finally { $("#b").disabled = false; }
+}
+$("#f").onsubmit = (ev) => { ev.preventDefault(); ask(); };
+loadPast();
+</script>
+</body>
+</html>
