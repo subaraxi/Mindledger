@@ -1,0 +1,122 @@
+"""A small local web page with an ask box.
+
+  python3 -m mindledger serve            # then open http://127.0.0.1:8765
+  python3 -m mindledger serve --data data/<channel>   # another channel's folder
+
+GET  /                 the page (mindledger/ask_page.html)
+GET  /api/answers      questions already answered (data/answers/*.json), newest first
+POST /api/ask          {"question": "..."} -> the checked answer (same as `mindledger ask`)
+
+Only listens on 127.0.0.1, so only this computer can use it. One question is worked on
+at a time. A question asked before is read back from data/answers/ at no cost.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from . import ask as A
+from .llm import DEFAULT_MODEL, LLM, LLMError, UsageLimit
+
+PAGE = Path(__file__).with_name("ask_page.html")
+_lock = threading.Lock()
+
+
+def clean_question(raw) -> str | None:
+    q = " ".join(str(raw or "").split())
+    return q if 3 <= len(q) <= 500 else None
+
+
+def list_answers(d: Path) -> list[dict]:
+    out = []
+    for p in (d / "answers").glob("*.json"):
+        r = json.loads(p.read_text())
+        if "quotes" in r:
+            out.append({"question": r["question"], "found": len(r["quotes"]), "mtime": p.stat().st_mtime})
+    out.sort(key=lambda x: -x["mtime"])
+    return out
+
+
+def answer(llm: LLM, question: str, d: Path, ask_fn=A.ask) -> dict:
+    """Saved answer if there is one (free); otherwise ask, check, save."""
+    p = A.answer_path(question, d)
+    if p.exists():
+        r = json.loads(p.read_text())
+        if "quotes" in r:  # answers saved before the page existed lack the page fields
+            return {**r, "from_saved": True}
+    with _lock:
+        _, record = ask_fn(llm, question, d)
+        A.save_answer(record, d)
+    return {**record, "from_saved": False}
+
+
+def make_handler(llm: LLM, d: Path, ask_fn=A.ask):
+    class H(BaseHTTPRequestHandler):
+        def _send(self, code: int, body: bytes, ctype: str):
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _json(self, code: int, obj):
+            self._send(code, json.dumps(obj, ensure_ascii=False).encode(), "application/json; charset=utf-8")
+
+        def do_GET(self):
+            if self.path == "/":
+                self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
+            elif self.path == "/api/answers":
+                self._json(200, list_answers(d))
+            else:
+                self._json(404, {"error": "not found"})
+
+        def do_POST(self):
+            if self.path != "/api/ask":
+                return self._json(404, {"error": "not found"})
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+                q = clean_question(json.loads(self.rfile.read(min(n, 10000)) or b"{}").get("question"))
+            except (ValueError, AttributeError):
+                q = None
+            if not q:
+                return self._json(400, {"error": "Type a question of 3 to 500 characters."})
+            try:
+                self._json(200, answer(llm, q, d, ask_fn))
+            except UsageLimit as e:
+                self._json(429, {"error": f"Claude usage limit: {e}. Ask again after the reset."})
+            except LLMError as e:
+                self._json(502, {"error": f"Claude call failed: {e}"})
+
+        def log_message(self, fmt, *args):
+            sys.stderr.write(f"[serve] {self.command} {self.path} -> {args[1] if len(args) > 1 else ''}\n")
+
+    return H
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog="mindledger serve")
+    ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--backend", choices=["claude-cli", "anthropic"], default="claude-cli")
+    ap.add_argument("--model", default=DEFAULT_MODEL)
+    ap.add_argument("--effort", default="medium", choices=["low", "medium", "high", "xhigh", "max"])
+    ap.add_argument("--data", type=Path, default=A.D, help="the channel's folder (default data/)")
+    a = ap.parse_args(argv)
+    d = a.data
+    llm = LLM(a.backend, a.model, A.CACHE, d / "costs.jsonl", a.effort)
+    srv = ThreadingHTTPServer(("127.0.0.1", a.port), make_handler(llm, d))
+    print(f"Mindledger ask page: http://127.0.0.1:{a.port}   answering from {d}/   (Ctrl+C to stop)", flush=True)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

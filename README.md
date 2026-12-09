@@ -1,0 +1,81 @@
+# Mindledger
+
+**Turn everything a person has said on video into a verified claim ledger, then a mind map you can trust.**
+
+Ask an AI to "summarise this channel" and you get its version of the speaker: things invented, things dropped, nobody can tell which. Mindledger turns that around. The AI only *proposes*. Plain code *decides*:
+
+- **Nothing invented.** Every claim carries an exact quote. `verify.py` keeps it only if the quote is found word for word in the transcript. Proposals that fail are rejected and listed.
+- **Nothing silently cut.** Every spoken sentence must end up inside a verified claim or be explicitly marked filler. What is left is counted and shown, not hidden.
+- **Everything traceable.** Each claim links to the second the speaker said it.
+
+```
+python3 tools/yt-dlp ──> data/raw/<id>.en.vtt ──> transcript.py ──> data/transcripts/<id>.json
+                                                                           │
+             ┌─────────────────────────────────────────────────────────────┘
+             ▼
+   claude -p (extract.py)  ──proposes──>  verify.py  ──keeps only exact quotes──>  data/ledger/claims.jsonl
+        ▲                                     │                                          │
+        └──── unaccounted sentences, pass 2 ──┘                                          ▼
+                                                     claude -p (organize.py) ──> data/map/tree.json ──> out/mindmap.html
+```
+
+Green = plain code (decides). Purple = AI (proposes). See the picture at the top of `out/mindmap.html`.
+
+## Run it
+
+Requirements: Python 3.10+, the [`claude`](https://claude.com/claude-code) CLI (default backend) **or** `pip install anthropic` plus credentials (`--backend anthropic`).
+
+The default source, `--source whisper`, also needs an NVIDIA GPU and Whisper in `.venv/`, made with the same Python you run Mindledger with (≈2.5 GB, plus the 2.9 GB model on first use):
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install faster-whisper 'av==14.*' nvidia-cublas-cu12 'nvidia-cudnn-cu12==9.*'
+```
+
+No GPU? `--source captions` uses YouTube's subtitles instead (less accurate, see Limits).
+
+```bash
+curl -L -o tools/yt-dlp https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp
+python3 -m mindledger pilot --channel https://www.youtube.com/@SomeChannel --n 5
+xdg-open out/mindmap.html
+```
+
+`--all` processes the whole channel. Model answers are cached in `data/cache/`, so a rerun costs nothing and gives the same result; change a prompt and only the affected calls run again. Every call's cost is logged to `data/costs.jsonl`.
+
+One folder per channel: `--data data/<name>` on `pilot`, `ask` and `serve` keeps a second channel apart. Its page is `data/<name>/mindmap.html`; the default `data/` keeps `out/mindmap.html`. The cache `data/cache/` is shared. `python3 tools/recheck.py --data data/<name>` rechecks every quote and map placement with plain code.
+
+```bash
+python3 -m unittest discover -s tests -t .
+```
+
+## What each file does
+
+| File | Job | AI? |
+|---|---|---|
+| `mindledger/fetch.py` | Lists the channel, downloads English subtitles + metadata with yt-dlp (with pauses to avoid HTTP 429) | no |
+| `mindledger/asr.py` | Default source: downloads each video's audio (`yt-dlp -f bestaudio`, one at a time) and transcribes it with Whisper large-v3 on the GPU (worker in `.venv/`) | no (speech recognition) |
+| `mindledger/transcript.py` | Parses YouTube's rolling captions so each line is kept once, with a time per word; splits into numbered sentences | no |
+| `mindledger/extract.py` | Sends ~50-sentence chunks to the model; asks for one-idea claims, exact quotes, and filler labels; re-asks for missed sentences | proposes |
+| `mindledger/verify.py` | Exact-quote check, sentence spans, coverage numbers, "check wording" flag | **decides** |
+| `mindledger/organize.py` | Model names themes / subthemes / same-idea groups; code checks every claim is placed exactly once | proposes, code checks |
+| `mindledger/render.py` | One offline HTML page: search, collapsible map, audit table | no |
+| `mindledger/ask.py` | `python3 -m mindledger ask "question"`: AI picks map groups and extra words; code builds candidates (groups + BM25); AI picks quotes and writes a cited summary; code keeps only candidates whose quote is found again in the transcript, and summary lines whose every cited id survived. "Not found" comes with a word count over all spoken sentences | proposes, code **decides** |
+| `mindledger/serve.py` + `ask_page.html` | `python3 -m mindledger serve`: the same ask, as a page at http://127.0.0.1:8765 (this computer only). Shows how it works, the cited summary, each quote with a link to that second, what the check removed, and earlier questions (free to reopen) | no (runs `ask.py`) |
+| `mindledger/llm.py` | `claude -p --json-schema` or Anthropic SDK structured outputs; disk cache; cost log | — |
+
+## Why it is built this way
+
+| Choice | Evidence |
+|---|---|
+| Never summarise the whole corpus in one go | Maynez et al., *On Faithfulness and Factuality in Abstractive Summarization*, ACL 2020: hallucinations in over 70% of single-sentence summaries (2020-era models). |
+| Small chunks, never the whole channel at once | Liu et al., *Lost in the Middle*, TACL 2024: models use information at the start and end of long inputs best and miss the middle. |
+| Atomic claims checked against the source | Min et al., *FActScore*, EMNLP 2023; Metropolitansky & Larson, *Claimify*, ACL 2025 (claim extraction measured by coverage). |
+| A graph of grouped ideas, not a flat list | Edge et al., *From Local to Global: A GraphRAG Approach*, 2024: graph indexes help corpus-wide "what are the themes" questions. |
+| Let the reader build on the map | Schroeder, Nesbit, Anguiano & Adesope, *Educational Psychology Review* 2018: constructing concept maps (g = 0.72) beats studying given ones (g = 0.43). |
+
+## Limits, stated plainly
+
+- Quotes are verified against the Whisper transcript, not against the audio itself. Whisper can mishear too ("Riga in the desert", unconfirmed). YouTube's `en` caption track can be reworded; use `--source captions` only knowing that.
+- The one-line `claim` and the branch names are the AI's words. The quote is the speaker's. Claims whose wording drifts from their quote are flagged "check wording".
+- "Filler" labels come from the model; they are listed per video in `data/claims/<id>.json` for review.
+- Subtitles and full transcripts are the creator's work; they stay out of git (`.gitignore`).
