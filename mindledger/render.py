@@ -87,7 +87,7 @@ def render(tree: dict, claims: list[dict], per_video: list[dict], costs: list[di
     gaps = sum(v["coverage"]["unaccounted"] for v in per_video)
     rejected = sum(len(v["rejected"]) for v in per_video)
     hours = sum((v.get("duration") or 0) for v in per_video) / 3600
-    cost = sum(c["cost_usd"] or 0 for c in costs)
+    cost = sum((c.get("cost_usd") or 0) for c in costs)
     flagged = sum(1 for c in claims if c["support"] < 0.5)
     pct = lambda a: f"{100 * a / max(sentences, 1):.1f}%"
 

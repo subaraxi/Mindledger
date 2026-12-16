@@ -25,7 +25,7 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-from .llm import DEFAULT_MODEL, LLM, LLMError, UsageLimit
+from .llm import BACKENDS, DEFAULT_MODEL, LLM, LLMError, UsageLimit, default_model_for, parse_fallback
 from .verify import STOPWORDS, TranscriptIndex, _stem, normalize
 
 D = Path("data")
@@ -269,13 +269,22 @@ def save_answer(record: dict, d: Path = D) -> Path:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="mindledger ask")
     ap.add_argument("question")
-    ap.add_argument("--backend", choices=["claude-cli", "anthropic"], default="claude-cli")
-    ap.add_argument("--model", default=DEFAULT_MODEL)
+    ap.add_argument("--backend", choices=list(BACKENDS), default="claude-cli")
+    ap.add_argument("--model", default=None)
+    ap.add_argument("--fallback", default=None, help="comma-separated fallback CLI list")
+    ap.add_argument("--cli-cmd", default=None, help="command template for custom-cli")
     ap.add_argument("--effort", default="medium", choices=["low", "medium", "high", "xhigh", "max"])
     ap.add_argument("--data", type=Path, default=D, help="the channel's folder (default data/)")
     a = ap.parse_args(argv)
     d = a.data
-    llm = LLM(a.backend, a.model, CACHE, d / "costs.jsonl", a.effort)
+    model = a.model or (None if a.backend == "auto" else default_model_for(a.backend))
+    llm_kwargs = {}
+    fb = parse_fallback(a.fallback)
+    if fb:
+        llm_kwargs["fallback"] = fb
+    if a.cli_cmd:
+        llm_kwargs["cli_cmd"] = a.cli_cmd
+    llm = LLM(a.backend, model, CACHE, d / "costs.jsonl", a.effort, **llm_kwargs)
     try:
         text, record = ask(llm, a.question, d)
     except UsageLimit as e:

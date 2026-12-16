@@ -21,7 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from . import ask as A
-from .llm import DEFAULT_MODEL, LLM, LLMError, UsageLimit
+from .llm import BACKENDS, DEFAULT_MODEL, LLM, LLMError, UsageLimit, default_model_for, parse_fallback
 
 PAGE = Path(__file__).with_name("ask_page.html")
 _lock = threading.Lock()
@@ -102,13 +102,22 @@ def make_handler(llm: LLM, d: Path, ask_fn=A.ask):
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="mindledger serve")
     ap.add_argument("--port", type=int, default=8765)
-    ap.add_argument("--backend", choices=["claude-cli", "anthropic"], default="claude-cli")
-    ap.add_argument("--model", default=DEFAULT_MODEL)
+    ap.add_argument("--backend", choices=list(BACKENDS), default="claude-cli")
+    ap.add_argument("--model", default=None)
+    ap.add_argument("--fallback", default=None, help="comma-separated fallback CLI list")
+    ap.add_argument("--cli-cmd", default=None, help="command template for custom-cli")
     ap.add_argument("--effort", default="medium", choices=["low", "medium", "high", "xhigh", "max"])
     ap.add_argument("--data", type=Path, default=A.D, help="the channel's folder (default data/)")
     a = ap.parse_args(argv)
     d = a.data
-    llm = LLM(a.backend, a.model, A.CACHE, d / "costs.jsonl", a.effort)
+    model = a.model or (None if a.backend == "auto" else default_model_for(a.backend))
+    llm_kwargs = {}
+    fb = parse_fallback(a.fallback)
+    if fb:
+        llm_kwargs["fallback"] = fb
+    if a.cli_cmd:
+        llm_kwargs["cli_cmd"] = a.cli_cmd
+    llm = LLM(a.backend, model, A.CACHE, d / "costs.jsonl", a.effort, **llm_kwargs)
     srv = ThreadingHTTPServer(("127.0.0.1", a.port), make_handler(llm, d))
     print(f"Mindledger ask page: http://127.0.0.1:{a.port}   answering from {d}/   (Ctrl+C to stop)", flush=True)
     try:

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -141,33 +142,123 @@ def build_from_words(video_id: str, words: list[Word], info: dict) -> dict:
 
 # ---------- audio download (system python3) ----------
 
+JS_RUNTIME_CANDIDATES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("deno", ("deno",)),
+    ("node", ("node",)),
+    ("quickjs", ("qjs", "quickjs")),
+    ("bun", ("bun",)),
+)
+
+
+def _js_runtime_fallback_dirs() -> list[Path]:
+    home = Path.home()
+    return [
+        home / ".local" / "share" / "fnm" / "aliases" / "default" / "bin",
+        home / ".local" / "bin",
+        home / ".deno" / "bin",
+        home / ".bun" / "bin",
+    ]
+
+
+def detect_js_runtimes() -> list[tuple[str, str]]:
+    """Detect installed JS runtimes in PATH or user fallback dirs, in yt-dlp priority order."""
+    found: list[tuple[str, str]] = []
+    fallback_dirs = _js_runtime_fallback_dirs()
+    for runtime, binaries in JS_RUNTIME_CANDIDATES:
+        resolved: str | None = None
+        for binary in binaries:
+            path = shutil.which(binary)
+            if path:
+                resolved = path
+                break
+        if resolved is None:
+            for d in fallback_dirs:
+                for binary in binaries:
+                    cand = d / binary
+                    if cand.is_file() and os.access(cand, os.X_OK):
+                        resolved = str(cand)
+                        break
+                if resolved is not None:
+                    break
+        if resolved is not None:
+            found.append((runtime, resolved))
+    return found
+
+
+def resolve_cookies(cookies: str | Path | None = None) -> str | None:
+    raw = str(cookies).strip() if cookies is not None else os.environ.get("MINDLEDGER_YT_COOKIES", "").strip()
+    return raw or None
+
+
+def build_audio_download_cmd(
+    video_id: str,
+    audio_dir: Path,
+    raw_dir: Path,
+    *,
+    cookies: str | Path | None = None,
+    js_runtimes: list[tuple[str, str]] | None = None,
+) -> list[str]:
+    """Build the yt-dlp audio download command without brittle itag numbers or client switching."""
+    cmd = list(YTDLP) + [
+        "-4",
+        "-f", "bestaudio",
+        "--no-warnings",
+        "-q",
+        "--sleep-requests", "1",
+        "--sleep-interval", "3",
+        "--max-sleep-interval", "8",
+    ]
+    runtimes = detect_js_runtimes() if js_runtimes is None else js_runtimes
+    for runtime, path in runtimes:
+        cmd += ["--js-runtimes", f"{runtime}:{path}" if path else runtime]
+    cookie_path = resolve_cookies(cookies)
+    if cookie_path:
+        cmd += ["--cookies", cookie_path]
+    cmd += ["-o", str(audio_dir / "%(id)s.%(ext)s")]
+    if not (raw_dir / f"{video_id}.info.json").exists():
+        cmd += ["--write-info-json", "-o", f"infojson:{raw_dir / '%(id)s'}"]
+    cmd.append(f"https://www.youtube.com/watch?v={video_id}")
+    return cmd
+
+
 def audio_path(audio_dir: Path, video_id: str) -> Path | None:
     found = [p for p in sorted(audio_dir.glob(f"{video_id}.*")) if not p.name.endswith((".part", ".ytdl", ".json"))]
     return found[0] if found else None
 
 
-def download_audio(video_id: str, audio_dir: Path, raw_dir: Path, pause: float = 20) -> Path | None:
+def download_audio(
+    video_id: str,
+    audio_dir: Path,
+    raw_dir: Path,
+    pause: float = 20,
+    cookies: str | Path | None = None,
+) -> Path | None:
     """One video, audio only, plus info.json for title/date. No client switching: if YouTube
-    refuses, we report it and the caller stops; a later run picks up where this one ended."""
+    refuses, we report it and the caller decides when to pause; a later run picks up where this one ended."""
     audio_dir.mkdir(parents=True, exist_ok=True)
     raw_dir.mkdir(parents=True, exist_ok=True)
     have = audio_path(audio_dir, video_id)
     if have:
         return have
-    cmd = YTDLP + ["-f", "bestaudio", "--no-warnings", "-q", "--sleep-requests", "3",
-                   "-o", str(audio_dir / "%(id)s.%(ext)s")]
-    if not (raw_dir / f"{video_id}.info.json").exists():
-        cmd += ["--write-info-json", "-o", f"infojson:{raw_dir / '%(id)s'}"]
-    proc = subprocess.run(cmd + [f"https://www.youtube.com/watch?v={video_id}"], capture_output=True, text=True)
+    cmd = build_audio_download_cmd(video_id, audio_dir, raw_dir, cookies=cookies)
+    proc = subprocess.run(cmd, capture_output=True, text=True)
     got = audio_path(audio_dir, video_id)
     if got is None:
-        raise DownloadError(f"{video_id}: audio download failed: {proc.stderr.strip()[-300:]}")
+        stderr = proc.stderr.strip()
+        raise DownloadError(f"{video_id}: audio download failed: {stderr[-300:]}", stderr=stderr)
     time.sleep(pause)  # slow and polite: one video at a time with a pause after each
     return got
 
 
 class DownloadError(RuntimeError):
-    pass
+    def __init__(self, message: str, *, is_http_403: bool | None = None, stderr: str = ""):
+        super().__init__(message)
+        self.stderr = stderr
+        if is_http_403 is None:
+            text = f"{message}\n{stderr}".lower()
+            self.is_http_403 = "403" in text and ("http" in text or "forbidden" in text)
+        else:
+            self.is_http_403 = is_http_403
 
 
 # ---------- worker (runs inside .venv) ----------
