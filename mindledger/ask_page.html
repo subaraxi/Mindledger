@@ -33,12 +33,13 @@
   table { border-collapse:collapse; } td { padding:2px 12px 2px 0; } td.n { text-align:right; font-variant-numeric:tabular-nums; }
   .removed { font-size:14px; color:var(--mute); }
   aside ul { list-style:none; padding:0; margin:0; } aside li { margin:0 0 6px; }
+  h1 #chan { color:var(--mute); font-weight:400; font-size:0.7em; }
   aside button { all:unset; cursor:pointer; color:var(--you); } aside .n { color:var(--mute); font-size:13px; }
 </style>
 </head>
 <body>
 <main>
-<h1>Ask with proof</h1>
+<h1>Ask with proof <span id="chan" class="n"></span></h1>
 <p class="sub">Answers come only from the speaker's own words in the videos you processed. Every quote is checked again, word for word, before you see it.</p>
 
 <!-- How it works: what you press, which program runs, which files are read or written, what you see. -->
@@ -58,7 +59,7 @@
   <text x="222" y="102">saved before? answer free</text>
 
   <rect x="420" y="20" width="180" height="92" rx="8" fill="#f1ebf8" stroke="#6b3fa0"/>
-  <text x="432" y="44" class="t" fill="#6b3fa0">3. claude -p, call 1 (AI)</text>
+  <text x="432" y="44" class="t" fill="#6b3fa0">3. <tspan id="ai1">claude -p</tspan>, call 1 (AI)</text>
   <text x="432" y="66">picks map groups from</text>
   <text x="432" y="82" class="m">data/map/tree.json</text>
   <text x="432" y="102">+ extra search words</text>
@@ -70,7 +71,7 @@
   <text x="642" y="102">→ up to 400 candidates</text>
 
   <rect x="830" y="20" width="160" height="92" rx="8" fill="#f1ebf8" stroke="#6b3fa0"/>
-  <text x="842" y="44" class="t" fill="#6b3fa0">5. claude -p, call 2</text>
+  <text x="842" y="44" class="t" fill="#6b3fa0">5. <tspan id="ai2">claude -p</tspan>, call 2</text>
   <text x="842" y="66">picks quotes from</text>
   <text x="842" y="82">candidates, writes</text>
   <text x="842" y="102">summary citing them</text>
@@ -99,11 +100,12 @@
     <path d="M180,66 H206"/><path d="M390,66 H416"/><path d="M600,66 H626"/><path d="M800,66 H826"/>
     <path d="M910,112 V186"/><path d="M740,245 H704"/><path d="M450,245 H414"/>
   </g>
+  <text id="folder" x="22" y="322" class="m" fill="#1f7a4d"></text>
   <text x="300" y="322" fill="#6b6b70">Green = plain code (decides). Purple = AI (only proposes). Blue = you.</text>
 </svg>
 
 <form class="ask" id="f">
-  <input id="q" placeholder="e.g. What does he think about psychiatrists?" maxlength="500" autofocus>
+  <input id="q" placeholder="Type a question" maxlength="500" autofocus>
   <button id="b">Ask</button>
 </form>
 <div id="status"></div>
@@ -179,19 +181,34 @@ async function loadPast() {
 async function ask() {
   const q = $("#q").value.trim(); if (!q) return;
   $("#b").disabled = true;
-  status("Asking… a new question takes 2 Claude calls on your plan, about 10–40 seconds.");
+  status(`Asking… a new question takes 2 AI calls (${aiName}), about 10–40 seconds.`);
   const t0 = Date.now();
   try {
     const r = await fetch("/api/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question: q }) });
     const j = await r.json();
     if (!r.ok) { status(j.error, true); return; }
     show(j);
-    status(j.from_saved ? "Answered from a saved answer (no Claude calls)." : `Answered in ${Math.round((Date.now() - t0) / 1000)} s and saved.`);
+    status(j.from_saved ? "Answered from a saved answer (no AI calls)." : `Answered in ${Math.round((Date.now() - t0) / 1000)} s and saved.`);
     loadPast();
   } catch (e) { status("Could not reach the server. Is python3 -m mindledger serve still running?", true); }
   finally { $("#b").disabled = false; }
 }
+let aiName = "claude -p";
+async function loadInfo() {
+  // Example question from THIS channel's own map, a new random one each time the page opens.
+  const r = await fetch("/api/info"); const info = await r.json();
+  $("#chan").textContent = info.channel;
+  document.title = `Mindledger: ask ${info.channel}`;
+  if (info.ai) { aiName = info.ai; $("#ai1").textContent = $("#ai2").textContent = info.ai; }
+  // File paths in the picture: name this channel's real folder once (full paths do not fit the boxes)
+  if (info.data && info.data !== "data") {
+    document.querySelectorAll("svg text.m").forEach(t => { if (t.textContent.startsWith("data/")) t.textContent = t.textContent.slice(5); });
+    $("#folder").textContent = `files in ${info.data}/`;
+  }
+  if (info.examples.length) $("#q").placeholder = "e.g. " + info.examples[Math.floor(Math.random() * info.examples.length)];
+}
 $("#f").onsubmit = (ev) => { ev.preventDefault(); ask(); };
+loadInfo();
 loadPast();
 </script>
 </body>

@@ -5,6 +5,7 @@
 
 GET  /                 the page (mindledger/ask_page.html)
 GET  /api/answers      questions already answered (data/answers/*.json), newest first
+GET  /api/info         the channel's name + example questions from its own map/tree.json
 POST /api/ask          {"question": "..."} -> the checked answer (same as `mindledger ask`)
 
 Only listens on 127.0.0.1, so only this computer can use it. One question is worked on
@@ -15,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -40,6 +42,36 @@ def list_answers(d: Path) -> list[dict]:
             out.append({"question": r["question"], "found": len(r["quotes"]), "mtime": p.stat().st_mtime})
     out.sort(key=lambda x: -x["mtime"])
     return out
+
+
+# The command each backend really runs, as the page's picture should name it.
+AI_COMMAND = {"claude-cli": "claude -p", "codex-cli": "codex exec", "agy-cli": "agy -p",
+              "custom-cli": "custom CLI", "anthropic": "Anthropic API"}
+
+
+def page_info(d: Path, llm=None) -> dict:
+    """The channel's name and example questions made from ITS OWN map (plain code, no AI).
+    One example per subtheme; the page shows a random one each time it opens."""
+    channel = d.name
+    st = d / "state.json"
+    if st.exists():
+        url = json.loads(st.read_text()).get("channel")
+        if url:
+            channel = url.rstrip("/").split("/")[-1]
+    else:  # the first channel has no state.json: read the name from its map page's <title>
+        page = Path("out/mindmap.html") if d == A.D else d / "mindmap.html"
+        if page.exists():
+            m = re.search(r"<title>Mindledger: ([^<]+)</title>", page.read_text(errors="ignore")[:5000])
+            if m:
+                channel = m.group(1)
+    examples = []
+    tree = d / "map" / "tree.json"
+    if tree.exists():
+        for th in json.loads(tree.read_text())["themes"]:
+            examples += [f"What does he think about {s['name']}?" for s in th["subthemes"]]
+    backend = getattr(llm, "backend", None)  # read now: a failover may have switched it
+    return {"channel": channel, "examples": examples, "data": str(d),
+            "ai": AI_COMMAND.get(backend, backend)}
 
 
 def answer(llm: LLM, question: str, d: Path, ask_fn=A.ask) -> dict:
@@ -73,6 +105,8 @@ def make_handler(llm: LLM, d: Path, ask_fn=A.ask):
                 self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
             elif self.path == "/api/answers":
                 self._json(200, list_answers(d))
+            elif self.path == "/api/info":
+                self._json(200, page_info(d, llm))
             else:
                 self._json(404, {"error": "not found"})
 
