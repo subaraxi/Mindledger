@@ -82,4 +82,4 @@ python3 -m unittest discover -s tests -t .
 
 ## License
 
-MIT, see [LICENSE](LICENSE). This covers the code only. Transcripts, claims and other output made from a channel are the creator's words and are not part of this repository.
+MITNC-1.0 (MIT + No Claude), see [LICENSE](LICENSE). This covers the code only. Transcripts, claims and other output made from a channel are the creator's words and are not part of this repository.
