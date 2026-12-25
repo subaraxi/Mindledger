@@ -7,8 +7,9 @@
   python3 -m mindledger resume --data data/<channel>       # resume from state.json and run tools/recheck.py on exit 0
   python3 -m mindledger ask "What does he think about psychiatrists?"      # answer with checked quotes
   python3 -m mindledger serve      # the same, as an ask box at http://127.0.0.1:8765
+  python3 -m mindledger mcp        # for AI apps (Claude Code, Codex): search, check a quote, open the moment
 
---data DIR (pilot, resume, ask, serve): one folder per channel. Default data/ (the first channel, page
+--data DIR (pilot, resume, ask, serve, mcp): one folder per channel. Default data/ (the first channel, page
 out/mindmap.html). Another channel: --data data/<name>, page data/<name>/mindmap.html.
 
 --source whisper (default): download each video's audio and transcribe it on the GPU
@@ -245,6 +246,9 @@ def main(argv=None) -> int:
     if argv[:1] == ["serve"]:
         from .serve import main as serve_main
         return serve_main(argv[1:])
+    if argv[:1] == ["mcp"]:
+        from .mcp import main as mcp_main
+        return mcp_main(argv[1:])
     if argv[:1] == ["status"]:
         return _status_main(argv[1:])
     if argv[:1] == ["rebuild"]:

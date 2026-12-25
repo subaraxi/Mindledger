@@ -195,6 +195,12 @@ def fmt_date(d: str) -> str:
 
 def word_counts(question: str, extra: list[str], d: Path = D) -> tuple[int, dict[str, int]]:
     """Plain code: in how many spoken sentences (all transcripts, filler included) does each word occur?"""
+    return count_words(question, extra, (normalize(s["text"]) for p in sorted((d / "transcripts").glob("*.json"))
+                                         for s in json.loads(p.read_text())["sentences"]))
+
+
+def count_words(question: str, extra: list[str], sentences) -> tuple[int, dict[str, int]]:
+    """word_counts for sentences already normalised."""
     words = [w for w in topic_words(question) if w not in QUESTION_WORDS]
     words += [normalize(x) for x in extra if normalize(x)]
     words = list(dict.fromkeys(words))
@@ -202,13 +208,11 @@ def word_counts(question: str, extra: list[str], d: Path = D) -> tuple[int, dict
     # "towers"); one- and two-letter words must match whole ("ai" is not in "aim").
     pats = {w: re.compile(rf"(?<!\S){re.escape(w)}" + (r"(?!\S)" if len(w) <= 2 else "")) for w in words}
     counts, total = dict.fromkeys(words, 0), 0
-    for p in sorted((d / "transcripts").glob("*.json")):
-        for sent in json.loads(p.read_text())["sentences"]:
-            total += 1
-            n = normalize(sent["text"])
-            for w, pat in pats.items():
-                if pat.search(n):
-                    counts[w] += 1
+    for n in sentences:
+        total += 1
+        for w, pat in pats.items():
+            if pat.search(n):
+                counts[w] += 1
     shown = {"cplusplus": "c++", "csharp": "c#", "fsharp": "f#"}
     return total, {" ".join(shown.get(x, x) for x in w.split()): n for w, n in counts.items()}
 

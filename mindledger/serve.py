@@ -49,21 +49,25 @@ AI_COMMAND = {"claude-cli": "claude -p", "codex-cli": "codex exec", "agy-cli": "
               "custom-cli": "custom CLI", "anthropic": "Anthropic API"}
 
 
-def page_info(d: Path, llm=None) -> dict:
-    """The channel's name and example questions made from ITS OWN map (plain code, no AI).
-    One example per subtheme; the page shows a random one each time it opens."""
-    channel = d.name
+def channel_name(d: Path) -> str:
     st = d / "state.json"
     if st.exists():
         url = json.loads(st.read_text()).get("channel")
-        if url:
-            channel = url.rstrip("/").split("/")[-1]
-    else:  # the first channel has no state.json: read the name from its map page's <title>
-        page = Path("out/mindmap.html") if d == A.D else d / "mindmap.html"
-        if page.exists():
-            m = re.search(r"<title>Mindledger: ([^<]+)</title>", page.read_text(errors="ignore")[:5000])
+        return url.rstrip("/").split("/")[-1] if url else d.name
+    # the first channel has no state.json: read the name from its map page's <title>
+    for page in (d / "mindmap.html", d.parent / "out" / "mindmap.html" if d.name == A.D.name else None):
+        if page and page.exists():
+            with page.open(errors="ignore") as f:
+                m = re.search(r"<title>Mindledger: ([^<]+)</title>", f.read(5000))
             if m:
-                channel = m.group(1)
+                return m.group(1)
+    return d.name
+
+
+def page_info(d: Path, llm=None) -> dict:
+    """The channel's name and example questions made from ITS OWN map (plain code, no AI).
+    One example per subtheme; the page shows a random one each time it opens."""
+    channel = channel_name(d)
     examples = []
     tree = d / "map" / "tree.json"
     if tree.exists():
