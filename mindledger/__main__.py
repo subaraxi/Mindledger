@@ -1,5 +1,11 @@
-"""Command line.
+"""Mindledger: did they really say it?
 
+Quick start (no AI, no graphics card):
+  mindledger add https://www.youtube.com/watch?v=...       # save a video's captions
+  mindledger check "the exact words"                       # said word for word? where?
+  mindledger mcp                                           # the same for AI apps (Claude Code, Codex)
+
+A whole channel, with claims and a mind map (from a downloaded copy of the project):
   python3 -m mindledger pilot --channel https://www.youtube.com/@SomeChannel --n 5
   python3 -m mindledger pilot --channel ... --all          # every video on the channel
   python3 -m mindledger pilot --channel ... --ids lc6SAUE4uDg,cSdtYm6VJuk   # exactly these videos
@@ -7,9 +13,8 @@
   python3 -m mindledger resume --data data/<channel>       # resume from state.json and run tools/recheck.py on exit 0
   python3 -m mindledger ask "What does he think about psychiatrists?"      # answer with checked quotes
   python3 -m mindledger serve      # the same, as an ask box at http://127.0.0.1:8765
-  python3 -m mindledger mcp        # for AI apps (Claude Code, Codex): search, check a quote, open the moment
 
---data DIR (pilot, resume, ask, serve, mcp): one folder per channel. Default data/ (the first channel, page
+--data DIR (pilot, resume, ask, serve, mcp, check): one folder per channel. Default data/ (the first channel, page
 out/mindmap.html). Another channel: --data data/<name>, page data/<name>/mindmap.html.
 
 --source whisper (default): download each video's audio and transcribe it on the GPU
@@ -240,6 +245,15 @@ def _resume_main(argv: list[str]) -> int:
 
 def main(argv=None) -> int:
     argv = sys.argv[1:] if argv is None else argv
+    if not argv or argv[0] in ("-h", "--help", "help"):
+        print(__doc__.strip())
+        return 0
+    if argv[0] == "add":
+        from .add import main as add_main
+        return add_main(argv[1:])
+    if argv[0] == "check":
+        from .add import check_main
+        return check_main(argv[1:])
     if argv[:1] == ["ask"]:
         from .ask import main as ask_main
         return ask_main(argv[1:])

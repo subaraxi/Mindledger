@@ -127,8 +127,8 @@ def pick_vtt(raw_dir: Path, video_id: str) -> Path | None:
     return found[0] if found else None
 
 
-def build_transcript(raw_dir: Path, video_id: str) -> dict:
-    vtt_path = pick_vtt(raw_dir, video_id)
+def build_transcript(raw_dir: Path, video_id: str, vtt_path: Path | None = None) -> dict:
+    vtt_path = vtt_path or pick_vtt(raw_dir, video_id)
     if vtt_path is None:
         raise FileNotFoundError(f"no subtitles for {video_id} in {raw_dir}")
     info_path = raw_dir / f"{video_id}.info.json"

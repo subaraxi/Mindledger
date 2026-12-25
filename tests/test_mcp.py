@@ -95,7 +95,7 @@ class TestSearch(Base):
              ("He asks why people return to a psychiatrist.", "if psychiatrists are so great, why do people keep going back to them", [1])])
         out = Library([d]).search("psychiatrists")
         self.assertLess(out.index("if psychiatrists"), out.index("Psychologists"))
-        self.assertIn("2 claims", out)
+        self.assertIn("2 of 2", out)
         self.assertIn("start with the same 5 letters", out)
 
     def test_honest_about_the_claim_line(self):
@@ -116,6 +116,9 @@ class TestCheckQuote(Base):
         self.assertNotIn("FOUND WORD FOR WORD", out)
         self.assertIn("So you just, like, need to stop being afraid of burning the onions.", out)
         self.assertIn("&t=12", out)
+
+    def test_one_video_is_not_called_videos(self):
+        self.assertIn("1 video of @cook", Library([self.cook]).check_quote("goodbye"))
 
     def test_whole_words_only(self):
         self.assertIn("NOT FOUND", Library([self.cook]).check_quote("art is good for stock"))
@@ -156,8 +159,10 @@ class TestCheckQuote(Base):
         (self.cook / "ledger" / "claims.jsonl").unlink()
         lib = Library([self.cook])
         self.assertIn("FOUND WORD FOR WORD", lib.check_quote("welcome back to the kitchen"))
-        with self.assertRaisesRegex(ToolError, "claims.jsonl"):
-            lib.search("onions")
+        out = lib.search("onions")  # no claims: the spoken sentences are searched instead
+        self.assertIn("So you just, like, need to stop", out)
+        self.assertIn("8 spoken sentences", out)
+        self.assertNotIn("AI note", out)
 
 
 class TestOpenMoment(Base):

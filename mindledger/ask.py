@@ -320,6 +320,10 @@ def main(argv=None) -> int:
     except LLMError as e:
         print(f"FAILED: {e}")
         return 1
+    except FileNotFoundError as e:
+        print(f"{e.filename} does not exist: {d} has no claims yet, so there is nothing to answer from.\n"
+              "`ask` needs a channel processed with `mindledger pilot`. To check a quote, use `mindledger check`.")
+        return 1
     out = save_answer(record, d)
     print(text)
     print(f"\n(saved: {out})")

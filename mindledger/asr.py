@@ -22,6 +22,7 @@ import sys
 import time
 from pathlib import Path
 
+from .fetch import YTDLP
 from .transcript import Word, to_sentences
 
 MODEL = "large-v3"
@@ -31,7 +32,6 @@ KIND = f"whisper-{MODEL}"
 COMPUTE = "int8_float16"
 VENV_PY = Path(".venv/bin/python")
 HOST_LIB = Path("/run/host/usr/lib64")
-YTDLP = [sys.executable, "tools/yt-dlp"] if Path("tools/yt-dlp").exists() else ["yt-dlp"]
 
 
 # ---------- pure conversion (tested in tests/test_asr.py; no faster-whisper needed) ----------

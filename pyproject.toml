@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mindledger"
+description = "Check whether somebody really said it: exact quotes from YouTube videos, with a link to the second. Works in Claude Code and Codex."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "LicenseRef-MITNC-1.0"
+license-files = ["LICENSE"]
+dynamic = ["version"]
+# The program itself needs only Python. yt-dlp reads the captions from YouTube; not pinned, because YouTube changes often.
+dependencies = ["yt-dlp"]
+
+[project.urls]
+Homepage = "https://github.com/subaraxi/Mindledger"
+
+[project.scripts]
+mindledger = "mindledger.__main__:main"
+
+[tool.setuptools]
+packages = ["mindledger"]
+
+[tool.setuptools.package-data]
+mindledger = ["ask_page.html"]
+
+[tool.setuptools.dynamic]
+version = { attr = "mindledger.__version__" }

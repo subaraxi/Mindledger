@@ -130,6 +130,9 @@ def make_handler(llm: LLM, d: Path, ask_fn=A.ask):
                 self._json(429, {"error": f"Claude usage limit: {e}. Ask again after the reset."})
             except LLMError as e:
                 self._json(502, {"error": f"Claude call failed: {e}"})
+            except FileNotFoundError as e:
+                self._json(404, {"error": f"{e.filename} does not exist: this folder has no claims yet. "
+                                          "Process a channel first with `mindledger pilot`."})
 
         def log_message(self, fmt, *args):
             sys.stderr.write(f"[serve] {self.command} {self.path} -> {args[1] if len(args) > 1 else ''}\n")

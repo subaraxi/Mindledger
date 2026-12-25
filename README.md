@@ -1,5 +1,42 @@
 # Mindledger
 
+**Did they really say it? Check a quote against the video, word for word, with a link to the second.** In your terminal, or inside Claude Code and Codex.
+
+## Quick start: one video, no graphics card, no AI
+
+You need Python 3.10+ and [pipx](https://pipx.pypa.io/stable/installation/).
+
+```bash
+pipx install https://github.com/subaraxi/Mindledger/archive/refs/heads/main.zip
+```
+
+```bash
+mindledger add "https://www.youtube.com/watch?v=Kg05r1xcB9Y"
+```
+
+```bash
+mindledger check "you have to stop being afraid of making stupid mistakes"
+```
+
+```
+NOT FOUND word for word
+Closest: "So you just like need to stop being afraid of making stupid mistakes."
+         https://www.youtube.com/watch?v=Kg05r1xcB9Y&t=168
+```
+
+What happens:
+
+```
+mindledger add <link> ──> yt-dlp reads the captions ──> ~/Mindledger/my-videos/transcripts/<id>.json
+                                                                        │
+mindledger check "..." ──────────── searches word for word ─────────────┤
+Claude Code / Codex ──> mindledger mcp ──────── the same ───────────────┘
+```
+
+`add` prints the exact command that connects your AI app. It takes the captions in the language that is spoken, never YouTube's machine translation, and asks when YouTube does not say which language that is. Captions made by a computer can have wrong words: "found" and "not found" are about the captions, not the sound.
+
+## A whole channel: claims and a mind map
+
 **Turn everything a person has said on video into a ledger of claims, each tied to a quote found word for word, and a mind map to explore it.**
 
 Ask an AI to "summarise this channel" and you get its version of the speaker: things invented, things dropped, nobody can tell which. Mindledger turns that around. The AI only *proposes*. Plain code *decides*:
@@ -21,7 +58,9 @@ python3 tools/yt-dlp ──> data/raw/<id>.en.vtt ──> transcript.py ──> 
 
 Green = plain code (decides). Purple = AI (proposes). See the picture at the top of `out/mindmap.html`.
 
-## Run it
+## Run it on a channel
+
+This part runs from a downloaded copy of the project (`git clone https://github.com/subaraxi/Mindledger`), not from the quick-start install.
 
 Requirements: Python 3.10+, the [`claude`](https://claude.com/claude-code) CLI (default backend) **or** `pip install anthropic` plus credentials (`--backend anthropic`).
 
@@ -46,7 +85,7 @@ One folder per channel: `--data data/<name>` on `pilot`, `ask`, `serve` and `mcp
 
 ## Use it from your AI app
 
-`mindledger mcp` lets Claude Code, Codex and other apps that speak [MCP](https://modelcontextprotocol.io) look things up in a channel you have already processed. It reads files on your computer, writes nothing and makes no AI call. What a tool returns goes to the AI app that asked, and so to its provider.
+`mindledger mcp` lets Claude Code, Codex and other apps that speak [MCP](https://modelcontextprotocol.io) look things up in the videos you added or a channel you processed. It reads files on your computer, writes nothing and makes no AI call. What a tool returns goes to the AI app that asked, and so to its provider.
 
 ```
 you type in Claude Code / Codex: "check the quotes in my draft"
@@ -60,11 +99,11 @@ the AI app ──calls check_quote──> python3 -m mindledger mcp ──search
 
 | Tool | You give | You get |
 |---|---|---|
-| `search` | a question or words | matching quotes from `ledger/claims.jsonl`, each with video, date, time, a link to the second, and the "may be reversed" warning if there is one |
+| `search` | a question or words | matching quotes from `ledger/claims.jsonl` (for a video without claims: its spoken sentences), each with video, date, time, a link to the second, and the "may be reversed" warning if there is one |
 | `check_quote` | a quote | found word for word (whole words; capitals and punctuation ignored) and where, or not found plus the closest real sentence |
 | `open_moment` | a video id and a time | the sentences around it, and the link |
 
-Connect it (replace `/path/to/Mindledger` and `<name>`):
+Installed with pipx? `mindledger add` prints the command. From a downloaded copy (replace `/path/to/Mindledger` and `<name>`):
 
 ```bash
 claude mcp add mindledger -s user -e PYTHONPATH=/path/to/Mindledger -- python3 -m mindledger mcp --data /path/to/Mindledger/data/<name>
@@ -74,7 +113,7 @@ claude mcp add mindledger -s user -e PYTHONPATH=/path/to/Mindledger -- python3 -
 codex mcp add mindledger --env PYTHONPATH=/path/to/Mindledger -- python3 -m mindledger mcp --data /path/to/Mindledger/data/<name>
 ```
 
-Several channels: repeat `--data`. All are searched together, every result names its channel, and the AI can pick one with `channel`. Without `--data` it serves `data/`, like `ask` and `serve`. Use full paths, because the AI app starts the program from its own folder.
+Several channels: repeat `--data`. All are searched together, every result names its channel, and the AI can pick one with `channel`. Without `--data` it serves `data/` if a channel is there, else what `mindledger add` saved. Use full paths, because the AI app starts the program from its own folder.
 
 "Found" means the words are in the transcript. It does not mean they are true, or that they mean what they seem to mean alone.
 
@@ -86,6 +125,7 @@ python3 -m unittest discover -s tests -t .
 
 | File | Job | AI? |
 |---|---|---|
+| `mindledger/add.py` | `mindledger add` (captions of single videos into `~/Mindledger/my-videos`) and `mindledger check` | no |
 | `mindledger/fetch.py` | Lists the channel, downloads English subtitles + metadata with yt-dlp (with pauses to avoid HTTP 429) | no |
 | `mindledger/asr.py` | Default source: downloads each video's audio (`yt-dlp -f bestaudio`, one at a time) and transcribes it with Whisper large-v3 on the GPU (worker in `.venv/`) | no (speech recognition) |
 | `mindledger/transcript.py` | Parses YouTube's rolling captions so each line is kept once, with a time per word; splits into numbered sentences | no |
@@ -115,7 +155,7 @@ python3 -m unittest discover -s tests -t .
 - The one-line `claim`, the branch names and the `ask` summary are the AI's words. The quote is the speaker's. No code checks that they mean the same: "I do not think X" contains the words "think X". Read the quote.
 - `meaning.py` warns "may be reversed" when a "not" is on one side only and the words just before the quote do not explain it. Most warnings are still false alarms. Measured 25 Dec 2026 on 19,545 claims: 41 warnings; judged by Codex with the speech around them, 31 were fine, 4 unclear and 6 reversed (on a second reading, 4 of those 6 looked fine and 2 need someone to listen). As a test, it caught 80% of 3,479 dropped "not"s and 61% of added ones that were planted, on the same claims it was tuned on. English only; it misses sarcasm, opposites such as good/bad, and other people's opinions.
 - The quote check keeps the letters of every language. Tests cover English, Arabic, Russian, French, Hindi, Chinese and Japanese text; no full non-English channel has been run yet. `--source captions` fetches English subtitles only. Thai, Lao, Khmer and Burmese are written without spaces and are not split into words, so short quotes in them can be rejected.
-- `mindledger mcp`: `search` is a word search, not a search by meaning, and it searches the claims, not every spoken sentence (`check_quote` searches every sentence). Words match when they start with the same 5 letters. The closest sentence is the closest in wording, not in meaning. Times are when the sentence starts.
+- `mindledger mcp`: `search` is a word search, not a search by meaning, and where a video has claims it searches those, not every spoken sentence (`check_quote` searches every sentence). Words match when they start with the same 5 letters. The closest sentence is the closest in wording, not in meaning. Times are when the sentence starts.
 - Claims whose wording drifts from their quote are flagged "check wording".
 - "Filler" labels come from the model; they are listed per video in `data/claims/<id>.json` for review.
 - Subtitles and full transcripts are the creator's work; they stay out of git (`.gitignore`).
