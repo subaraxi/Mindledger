@@ -153,7 +153,7 @@ class TestEarly403PreserveAndRebuild(unittest.TestCase):
         self.assertEqual(st["last_exit_reason"], "YouTube refused audio download (4 videos remaining)")
 
         handoff = (d / "HANDOFF.md").read_text()
-        self.assertIn("2/6 videos completed (3 verified claims); 4 remaining, 0 failed", handoff)
+        self.assertIn("2/6 videos completed (3 claims, quotes checked); 4 remaining, 0 failed", handoff)
         self.assertIn("**Next video:** `new1`", handoff)
 
         # mindledger status reports true 2/6 (3 claims)
@@ -291,7 +291,7 @@ class TestEarly403PreserveAndRebuild(unittest.TestCase):
         self.assertEqual(st["last_exit_code"], 3)
         self.assertEqual(st["last_exit_reason"], "YouTube refused audio download (2 videos remaining)")
         handoff = (d / "HANDOFF.md").read_text()
-        self.assertIn("2/4 videos completed (3 verified claims); 2 remaining, 0 failed", handoff)
+        self.assertIn("2/4 videos completed (3 claims, quotes checked); 2 remaining, 0 failed", handoff)
         self.assertIn("**Next video:** `new1`", handoff)
 
 

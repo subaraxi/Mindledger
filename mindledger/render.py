@@ -18,7 +18,7 @@ PIPELINE_SVG = """
   <rect x="210" y="20" width="170" height="70" rx="8" class="code"/><text x="295" y="48" font-weight="600">transcript.py</text><text x="295" y="70">data/transcripts/&lt;id&gt;.json</text>
   <rect x="410" y="20" width="170" height="70" rx="8" class="ai"/><text x="495" y="48" font-weight="600">claude -p (extract.py)</text><text x="495" y="70">proposes claim + quote</text>
   <rect x="610" y="20" width="170" height="70" rx="8" class="code"/><text x="695" y="48" font-weight="600">verify.py</text><text x="695" y="70">quote in transcript?</text>
-  <rect x="810" y="20" width="180" height="70" rx="8" class="code"/><text x="900" y="48" font-weight="600">data/ledger/claims.jsonl</text><text x="900" y="70">only verified claims</text>
+  <rect x="810" y="20" width="180" height="70" rx="8" class="code"/><text x="900" y="48" font-weight="600">data/ledger/claims.jsonl</text><text x="900" y="70">only if quote is found</text>
   <rect x="610" y="150" width="170" height="70" rx="8" class="ai"/><text x="695" y="178" font-weight="600">claude -p (organize.py)</text><text x="695" y="200">names the branches</text>
   <rect x="810" y="150" width="180" height="70" rx="8" class="code"/><text x="900" y="178" font-weight="600">out/mindmap.html</text><text x="900" y="200">this page</text>
   <rect x="410" y="150" width="170" height="70" rx="8" class="code"/><text x="495" y="178" font-weight="600">rejected / missed</text><text x="495" y="200">sent back for pass 2</text>
@@ -60,12 +60,14 @@ document.getElementById('collapse').onclick=()=>document.querySelectorAll('#map 
 """
 
 
-def _claim_html(c: dict, videos: dict) -> str:
+def _claim_html(c: dict, videos: dict, warning: str | None = None) -> str:
     v = videos[c["video_id"]]
     t = int(c["start"])
     flags = ""
     if c["support"] < 0.5:
         flags += '<span class="tag warn" title="The claim line uses many words not in the quote. Check it against the quote.">check wording</span>'
+    if warning:
+        flags += f'<span class="tag warn">may be reversed: {E(warning)}</span>'
     return (
         f'<div class="claim"><div>{E(c["claim"])}<span class="tag">{E(c["kind"])}</span>{flags}</div>'
         f'<div class="q">&ldquo;{E(c["quote"])}&rdquo;</div>'
@@ -78,7 +80,9 @@ def _date(d):
     return f"{d[:4]}-{d[4:6]}-{d[6:]}" if d and len(d) == 8 else (d or "")
 
 
-def render(tree: dict, claims: list[dict], per_video: list[dict], costs: list[dict], channel: str) -> str:
+def render(tree: dict, claims: list[dict], per_video: list[dict], costs: list[dict], channel: str,
+           warnings: dict[str, str] | None = None) -> str:
+    warnings = warnings or {}
     by_id = {c["id"]: c for c in claims}
     videos = {v["video_id"]: v for v in per_video}
     sentences = sum(v["coverage"]["sentences"] for v in per_video)
@@ -103,7 +107,7 @@ def render(tree: dict, claims: list[dict], per_video: list[dict], costs: list[di
                 nv = len({c["video_id"] for c in cs})
                 said = f" &middot; said in {nv} videos" if nv > 1 else ""
                 parts.append(f'<details><summary>{E(g["label"])} <span class="cnt">{len(cs)}{said}</span></summary>')
-                parts += [_claim_html(c, videos) for c in sorted(cs, key=lambda c: (videos[c["video_id"]]["upload_date"] or "", c["start"]))]
+                parts += [_claim_html(c, videos, warnings.get(c["id"])) for c in sorted(cs, key=lambda c: (videos[c["video_id"]]["upload_date"] or "", c["start"]))]
                 parts.append("</details>")
             parts.append("</details>")
         parts.append("</details>")
@@ -122,15 +126,16 @@ def render(tree: dict, claims: list[dict], per_video: list[dict], costs: list[di
     return f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Mindledger: {E(channel)}</title><style>{CSS}</style></head><body><main>
 <h1>Mindledger: {E(channel)}</h1>
-<div class="mut">Every card is one idea the speaker said, with his exact words and a link to the second he said it. Nothing here was written by the AI except the one-line claim and the branch names.</div>
+<div class="mut">Every card is one idea the speaker said, with his exact words and a link to the second he said it. The one-line claim and the branch names are the AI's words. Code checked that each quote is in the transcript. The meaning of the claim line is not checked, so trust the quote. Cards marked &ldquo;may be reversed&rdquo; have a &ldquo;not&rdquo; on one side only: read those quotes first. Most turn out fine, and some reversals are missed.</div>
 <div class="stats">
 <div class="stat"><b>{len(per_video)}</b>videos &middot; {hours:.1f} h</div>
-<div class="stat"><b>{len(claims)}</b>verified claims</div>
+<div class="stat"><b>{len(claims)}</b>claims, each quote found word for word</div>
 <div class="stat"><b>{pct(covered)}</b>of {sentences} spoken sentences inside a claim</div>
 <div class="stat"><b>{filler}</b>sentences marked filler ({pct(filler)})</div>
 <div class="stat"><b>{gaps}</b>sentences unaccounted ({pct(gaps)})</div>
 <div class="stat"><b>{rejected}</b>AI proposals rejected by code</div>
 <div class="stat"><b>{flagged}</b>claims flagged &ldquo;check wording&rdquo;</div>
+<div class="stat"><b>{sum(1 for c in claims if c["id"] in warnings)}</b>claims flagged &ldquo;may be reversed&rdquo; (type that in the search box to list them)</div>
 <div class="stat"><b>${cost:.2f}</b>model cost (list price)</div>
 </div>
 <h2>How this map was made</h2>{PIPELINE_SVG}

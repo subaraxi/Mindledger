@@ -1,4 +1,4 @@
-"""Group verified claims into a mind map. The model names branches; code checks placement.
+"""Group the ledger's claims into a mind map. The model names branches; code checks placement.
 
 Built to scale to a whole channel (10,000+ claims) in three steps:
   A. skeleton : themes and subthemes drafted from an even sample of claims

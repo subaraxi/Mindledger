@@ -1,11 +1,11 @@
 # Mindledger
 
-**Turn everything a person has said on video into a verified claim ledger, then a mind map you can trust.**
+**Turn everything a person has said on video into a ledger of claims, each tied to a quote found word for word, and a mind map to explore it.**
 
 Ask an AI to "summarise this channel" and you get its version of the speaker: things invented, things dropped, nobody can tell which. Mindledger turns that around. The AI only *proposes*. Plain code *decides*:
 
-- **Nothing invented.** Every claim carries an exact quote. `verify.py` keeps it only if the quote is found word for word in the transcript. Proposals that fail are rejected and listed.
-- **Nothing silently cut.** Every spoken sentence must end up inside a verified claim or be explicitly marked filler. What is left is counted and shown, not hidden.
+- **No invented quotes.** Every claim carries an exact quote. `verify.py` keeps it only if the quote is found word for word in the transcript. Proposals that fail are rejected and listed. This checks the quote, not the meaning of the claim line (see Limits).
+- **Nothing silently cut.** Every spoken sentence must end up inside a claim or be explicitly marked filler. What is left is counted and shown, not hidden.
 - **Everything traceable.** Each claim links to the second the speaker said it.
 
 ```
@@ -57,6 +57,7 @@ python3 -m unittest discover -s tests -t .
 | `mindledger/transcript.py` | Parses YouTube's rolling captions so each line is kept once, with a time per word; splits into numbered sentences | no |
 | `mindledger/extract.py` | Sends ~50-sentence chunks to the model; asks for one-idea claims, exact quotes, and filler labels; re-asks for missed sentences | proposes |
 | `mindledger/verify.py` | Exact-quote check, sentence spans, coverage numbers, "check wording" flag | **decides** |
+| `mindledger/meaning.py` | "May be reversed" warning: a "not" in the claim or in the quote, but not in both. List them: `python3 tools/check_meaning.py --data data/<name>` | no, warns only |
 | `mindledger/organize.py` | Model names themes / subthemes / same-idea groups; code checks every claim is placed exactly once | proposes, code checks |
 | `mindledger/render.py` | One offline HTML page: search, collapsible map, audit table | no |
 | `mindledger/ask.py` | `python3 -m mindledger ask "question"`: AI picks map groups and extra words; code builds candidates (groups + BM25); AI picks quotes and writes a cited summary; code keeps only candidates whose quote is found again in the transcript, and summary lines whose every cited id survived. "Not found" comes with a word count over all spoken sentences | proposes, code **decides** |
@@ -75,8 +76,11 @@ python3 -m unittest discover -s tests -t .
 
 ## Limits, stated plainly
 
-- Quotes are verified against the Whisper transcript, not against the audio itself. Whisper can mishear too ("Riga in the desert", unconfirmed). YouTube's `en` caption track can be reworded; use `--source captions` only knowing that.
-- The one-line `claim` and the branch names are the AI's words. The quote is the speaker's. Claims whose wording drifts from their quote are flagged "check wording".
+- Quotes are checked against the Whisper transcript, not against the audio itself. Whisper can mishear too ("Riga in the desert", unconfirmed). YouTube's `en` caption track can be reworded; use `--source captions` only knowing that.
+- The one-line `claim`, the branch names and the `ask` summary are the AI's words. The quote is the speaker's. No code checks that they mean the same: "I do not think X" contains the words "think X". Read the quote.
+- `meaning.py` warns "may be reversed" when a "not" is on one side only and the words just before the quote do not explain it. Most warnings are still false alarms. Measured 25 Dec 2026 on 19,545 claims: 41 warnings; judged by Codex with the speech around them, 31 were fine, 4 unclear and 6 reversed (on a second reading, 4 of those 6 looked fine and 2 need someone to listen). As a test, it caught 80% of 3,479 dropped "not"s and 61% of added ones that were planted, on the same claims it was tuned on. English only; it misses sarcasm, opposites such as good/bad, and other people's opinions.
+- The quote check keeps the letters of every language. Tests cover English, Arabic, Russian, French, Hindi, Chinese and Japanese text; no full non-English channel has been run yet. `--source captions` fetches English subtitles only. Thai, Lao, Khmer and Burmese are written without spaces and are not split into words, so short quotes in them can be rejected.
+- Claims whose wording drifts from their quote are flagged "check wording".
 - "Filler" labels come from the model; they are listed per video in `data/claims/<id>.json` for review.
 - Subtitles and full transcripts are the creator's work; they stay out of git (`.gitignore`).
 

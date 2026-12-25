@@ -111,7 +111,7 @@ def to_sentences(words: list[Word]) -> list[dict]:
 
     for w in words:
         buf.append(w)
-        if re.search(r"[.?!][\"')\]]*$", w.text) or len(buf) >= MAX_SENTENCE_WORDS:
+        if re.search(r"[.?!؟۔。！？।][\"')\]」』”’»]*$", w.text) or len(buf) >= MAX_SENTENCE_WORDS:
             flush()
     flush()
     return sentences

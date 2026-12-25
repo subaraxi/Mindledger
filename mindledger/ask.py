@@ -1,4 +1,4 @@
-"""Ask with proof: answer a question only with the speaker's own verified quotes.
+"""Ask with proof: answer a question only with the speaker's own words, each quote found in a transcript.
 
   python3 -m mindledger ask "What does he think about psychiatrists?"
 
@@ -10,6 +10,7 @@ The AI only proposes. Plain code decides:
 3. Code keeps a cited claim only if it was a candidate AND its quote is found again,
    word for word, in that video's transcript. A summary sentence is kept only if
    every id it cites survived. Everything dropped is listed.
+   The meaning of the summary is NOT checked, and the answer says so.
 4. If nothing survives, the answer is "not found", with how much was searched and
    how many spoken sentences sit outside every claim (so "not found" is honest).
 """
@@ -26,6 +27,7 @@ from collections import Counter
 from pathlib import Path
 
 from .llm import BACKENDS, DEFAULT_MODEL, LLM, LLMError, UsageLimit, default_model_for, parse_fallback
+from .meaning import all_warnings
 from .verify import STOPWORDS, TranscriptIndex, _stem, normalize
 
 D = Path("data")
@@ -67,8 +69,22 @@ Each candidate is: id | upload date | claim | exact quote.
 
 
 # ---------------------------------------------------------------- plain-code search
+# Noises, not topics. Other short words are kept: C, R, Go, AI, OS and UI are things people ask about.
+NOISES = {"uh", "um", "oh", "ok", "ah", "eh", "hm", "mm", "im", "id"}
+
+
+def topic_words(text: str) -> list[str]:
+    return [w for w in normalize(text).split() if w not in STOPWORDS and w not in NOISES]
+
+
 def tokens(text: str) -> list[str]:
-    return [_stem(w) for w in normalize(text).split() if w not in STOPWORDS and len(w) > 2]
+    return [_stem(w) for w in topic_words(text)]
+
+
+def query_tokens(text: str) -> set[str]:
+    """The question's topic, without asking words ("think", "say") unless there is nothing else."""
+    words = topic_words(text)
+    return {_stem(w) for w in [w for w in words if w not in QUESTION_WORDS] or words}
 
 
 class BM25:
@@ -82,7 +98,7 @@ class BM25:
         self.idf = {w: math.log(1 + (n - f + 0.5) / (f + 0.5)) for w, f in df.items()}
 
     def top(self, query: str, n: int) -> list[str]:
-        q = set(tokens(query))
+        q = query_tokens(query)
         scores = {}
         for k, c in self.tf.items():
             s = 0.0
@@ -179,10 +195,12 @@ def fmt_date(d: str) -> str:
 
 def word_counts(question: str, extra: list[str], d: Path = D) -> tuple[int, dict[str, int]]:
     """Plain code: in how many spoken sentences (all transcripts, filler included) does each word occur?"""
-    words = [w for w in normalize(question).split() if w not in STOPWORDS | QUESTION_WORDS and len(w) > 2]
+    words = [w for w in topic_words(question) if w not in QUESTION_WORDS]
     words += [normalize(x) for x in extra if normalize(x)]
     words = list(dict.fromkeys(words))
-    pats = {w: re.compile(rf"\b{re.escape(w)}") for w in words}
+    # Text is normalised, so words are split by spaces. Longer words match by their start ("tower" finds
+    # "towers"); one- and two-letter words must match whole ("ai" is not in "aim").
+    pats = {w: re.compile(rf"(?<!\S){re.escape(w)}" + (r"(?!\S)" if len(w) <= 2 else "")) for w in words}
     counts, total = dict.fromkeys(words, 0), 0
     for p in sorted((d / "transcripts").glob("*.json")):
         for sent in json.loads(p.read_text())["sentences"]:
@@ -191,10 +209,11 @@ def word_counts(question: str, extra: list[str], d: Path = D) -> tuple[int, dict
             for w, pat in pats.items():
                 if pat.search(n):
                     counts[w] += 1
-    return total, counts
+    shown = {"cplusplus": "c++", "csharp": "c#", "fsharp": "f#"}
+    return total, {" ".join(shown.get(x, x) for x in w.split()): n for w, n in counts.items()}
 
 
-def report(question: str, res: dict, claims: dict, searched: int, outside: dict, words=None) -> str:
+def report(question: str, res: dict, claims: dict, searched: int, outside: dict, words=None, warnings=None) -> str:
     out = [f"QUESTION: {question}", ""]
     if not res["kept"]:
         out += [f"NOT FOUND among the {searched} claims (of {len(claims)}) picked by map groups + word search.",
@@ -206,7 +225,7 @@ def report(question: str, res: dict, claims: dict, searched: int, outside: dict,
                        f"(plain code, filler included; sentences containing the word):")
             out += [f"  {w}: {n}" for w, n in counts.items()]
     else:
-        out.append("ANSWER (AI summary; every sentence cites quotes below that code re-checked):")
+        out.append("ANSWER (AI summary. Code checked that the quotes it cites are real; its meaning is not checked, so read them):")
         for s in res["summary"]:
             nums = ", ".join(f"[{[x['id'] for x in res['kept']].index(i) + 1}]" for i in s["ids"])
             out.append(f"  - {s['text']} {nums}")
@@ -216,6 +235,8 @@ def report(question: str, res: dict, claims: dict, searched: int, outside: dict,
             out += [f"  [{n}] {fmt_date(c['upload_date'])}  {c['title']}  at {mmss(c['start'])}",
                     f"      \"{c['quote']}\"",
                     f"      {link(c)}"]
+            if (warnings or {}).get(x["id"]):
+                out.append(f"      MAY BE REVERSED: {warnings[x['id']]}. The AI's note says: {c['claim']}")
     if res["dropped"] or res["dropped_summary"]:
         out += ["", "REMOVED BY THE CHECK:"]
         out += [f"  - claim {x['id']}: {x['reason']}" for x in res["dropped"]]
@@ -240,16 +261,18 @@ def ask(llm: LLM, question: str, d: Path = D) -> tuple[str, dict]:
     words = None if res["kept"] else word_counts(question, route["search_words"], d)
     if words:
         record["sentences_total"], record["word_counts"] = words
-    record.update(view(res, claims, outside))
-    return report(question, res, claims, len(cand), outside, words), record
+    warnings = all_warnings([claims[x["id"]] for x in res["kept"]], d)
+    record.update(view(res, claims, outside, warnings))
+    return report(question, res, claims, len(cand), outside, words, warnings), record
 
 
-def view(res: dict, claims: dict, outside: dict) -> dict:
+def view(res: dict, claims: dict, outside: dict, warnings: dict | None = None) -> dict:
     """What a page needs to show the answer: numbered quotes with their proof, summary lines with numbers."""
     order = [x["id"] for x in res["kept"]]
     quotes = [{"n": n, "id": x["id"], "why": x["why"], "date": fmt_date(claims[x["id"]]["upload_date"]),
                "title": claims[x["id"]]["title"], "at": mmss(claims[x["id"]]["start"]),
-               "quote": claims[x["id"]]["quote"], "claim": claims[x["id"]]["claim"], "link": link(claims[x["id"]])}
+               "quote": claims[x["id"]]["quote"], "claim": claims[x["id"]]["claim"], "link": link(claims[x["id"]]),
+               "warning": (warnings or {}).get(x["id"])}
               for n, x in enumerate(res["kept"], 1)]
     lines = [{"text": s["text"], "refs": [order.index(i) + 1 for i in s["ids"]]} for s in res["summary"]]
     return {"quotes": quotes, "lines": lines, "claims_total": len(claims), "outside": outside}

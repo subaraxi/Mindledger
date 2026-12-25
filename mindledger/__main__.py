@@ -5,7 +5,7 @@
   python3 -m mindledger pilot --channel ... --ids lc6SAUE4uDg,cSdtYm6VJuk   # exactly these videos
   python3 -m mindledger status                             # show progress/exit/port/recheck for all data folders
   python3 -m mindledger resume --data data/<channel>       # resume from state.json and run tools/recheck.py on exit 0
-  python3 -m mindledger ask "What does he think about psychiatrists?"      # answer with verified quotes
+  python3 -m mindledger ask "What does he think about psychiatrists?"      # answer with checked quotes
   python3 -m mindledger serve      # the same, as an ask box at http://127.0.0.1:8765
 
 --data DIR (pilot, resume, ask, serve): one folder per channel. Default data/ (the first channel, page
@@ -47,6 +47,7 @@ from .handoff import (
 )
 from .llm import BACKENDS, LLM, LLMError, UsageLimit, default_model_for, parse_fallback
 from .organize import organize
+from .meaning import all_warnings
 from .render import render
 from .transcript import build_transcript
 
@@ -407,7 +408,7 @@ def main(argv=None) -> int:
 
         downloads_blocked = False
         consecutive_403 = 0
-        print("3/5 transcripts + claim extraction + verification ...", flush=True)
+        print("3/5 transcripts + claim extraction + quote check ...", flush=True)
         for n, vid in enumerate(ids, 1):
             if a.source == "captions":
                 t = _reusable_transcript(D / "transcripts" / f"{vid}.json", vid, "captions")
@@ -538,7 +539,8 @@ def main(argv=None) -> int:
         print(f"5/5 rendering {out} ...", flush=True)
         costs = [json.loads(l) for l in (D / "costs.jsonl").read_text().splitlines()] if (D / "costs.jsonl").exists() else []
         out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(render(tree, claims, per_video, costs, a.channel.rstrip("/").split("/")[-1]))
+        out.write_text(render(tree, claims, per_video, costs, a.channel.rstrip("/").split("/")[-1],
+                              all_warnings(claims, D)))
         print(f"    done: {out}", flush=True)
         exit_code, exit_reason = 0, f"completed ({len(per_video)} videos, {len(claims)} claims)"
         return 0

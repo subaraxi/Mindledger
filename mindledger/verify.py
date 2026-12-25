@@ -1,13 +1,16 @@
 """The judge. Plain code, no AI: it decides which proposed claims enter the ledger.
 
 Rules
-1. A claim's quote must appear word for word in the transcript (after normalising
-   case, punctuation and apostrophes). Otherwise it is rejected: that is how
-   invented content is kept out.
-2. The sentences a verified quote touches count as covered. Coverage is measured,
+1. A claim's quote must appear word for word, as whole words, in the transcript (after
+   normalising case, punctuation and apostrophes; any language). Otherwise it is
+   rejected: that is how invented quotes are kept out.
+2. The sentences a found quote touches count as covered. Coverage is measured,
    not trusted.
 3. A claim whose wording drifts far from its quote is kept but flagged for review
    (support score), because the claim line is the only text the AI writes itself.
+
+Not checked here: whether the claim line MEANS the same as its quote. "I do not think X"
+contains the words "think X". So a kept claim has a found quote; it is not "proven".
 """
 
 from __future__ import annotations
@@ -24,11 +27,29 @@ STOPWORDS = set(
 )
 
 
+# Names that are mostly punctuation. Written or spoken, they become one word, so C++, C# and C stay apart.
+SYMBOL_NAMES = [(re.compile(r"\bc ?\+\+|\bc plus plus\b"), " cplusplus "),
+                (re.compile(r"\bc ?#|\bc sharp\b"), " csharp "),
+                (re.compile(r"\bf ?#|\bf sharp\b"), " fsharp ")]
+# Chinese and Japanese are written without spaces: each character counts as a word.
+UNSPACED = re.compile(r"([\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff])")
+# Never part of a word's spelling: Arabic short vowels and stretching, joiners, emoji selectors.
+IGNORED = re.compile(r"[\u064b-\u0652\u0670\u0640\u200b-\u200f\u2060\ufe00-\ufe0f\ufeff']")
+
+
 def normalize(text: str) -> str:
+    """Lower-case words separated by single spaces. Letters, their marks and digits of every
+    language are kept; punctuation is not."""
     text = unicodedata.normalize("NFKC", text).lower()
     text = text.replace("’", "'").replace("‘", "'").replace("`", "'")
-    text = re.sub(r"[^a-z0-9' ]+", " ", text)
-    text = text.replace("'", "")
+    for pattern, name in SYMBOL_NAMES:
+        text = pattern.sub(name, text)
+    text = IGNORED.sub("", text)
+    if text.isascii():
+        text = re.sub(r"[^a-z0-9]+", " ", text)
+    else:
+        text = "".join(ch if unicodedata.category(ch)[0] in "LMN" else " " for ch in text)
+        text = UNSPACED.sub(r" \1 ", text)
     return " ".join(text.split())
 
 
@@ -38,7 +59,7 @@ def _stem(w: str) -> str:
 
 def support_score(claim: str, quote: str) -> float:
     """Share of the claim's content words that also occur in the quote (crude stems)."""
-    cw = [w for w in normalize(claim).split() if w not in STOPWORDS and len(w) > 2]
+    cw = [w for w in normalize(claim).split() if w not in STOPWORDS and (len(w) > 2 or not w.isascii())]
     if not cw:
         return 1.0
     qw = {_stem(w) for w in normalize(quote).split()}
@@ -71,7 +92,10 @@ class TranscriptIndex:
             return None
         starts, pos = [], self.text.find(q)
         while pos != -1:
-            starts.append(pos)
+            end = pos + len(q)
+            # whole words only: "art is good" is not in "heart is good"
+            if (pos == 0 or self.text[pos - 1] == " ") and (end == len(self.text) or self.text[end] == " "):
+                starts.append(pos)
             pos = self.text.find(q, pos + 1)
         if not starts:
             return None

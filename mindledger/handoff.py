@@ -89,7 +89,7 @@ def render_handoff(state: dict) -> str:
         "",
         f"- **Channel:** {channel}",
         f"- **Source:** `{state.get('source', 'whisper')}`",
-        f"- **Progress:** {len(completed)}/{total} videos completed ({total_claims} verified claims); {len(remaining)} remaining, {len(failed)} failed",
+        f"- **Progress:** {len(completed)}/{total} videos completed ({total_claims} claims, quotes checked); {len(remaining)} remaining, {len(failed)} failed",
         f"- **Next video:** `{next_vid}`",
         *([f"- **HTTP 403 videos:** `{', '.join(http_403)}`"] if http_403 else []),
         f"- **Last exit:** `{exit_code}` — {exit_reason or 'ok'}",

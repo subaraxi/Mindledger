@@ -24,6 +24,7 @@
   @media (max-width:800px) { .cols { grid-template-columns:1fr; } }
   .summary li { margin:6px 0; } .ref { color:var(--you); text-decoration:none; font-size:13px; margin-left:2px; }
   .label { display:inline-block; font-size:12px; padding:1px 6px; border-radius:4px; margin-right:6px; }
+  .warning { background:#faeeda; border-radius:4px; padding:4px 8px; margin:4px 0; font-size:14px; color:#3d2c0c; }
   .label.ai { background:var(--aibg); color:var(--ai); } .label.code { background:var(--codebg); color:var(--code); }
   .q { background:#fff; border:1px solid var(--line); border-left:4px solid var(--code); border-radius:6px; padding:10px 12px; margin:10px 0; }
   .q.hit { outline:2px solid var(--you); }
@@ -40,7 +41,7 @@
 <body>
 <main>
 <h1>Ask with proof <span id="chan" class="n"></span></h1>
-<p class="sub">Answers come only from the speaker's own words in the videos you processed. Every quote is checked again, word for word, before you see it.</p>
+<p class="sub">Answers come only from the speaker's own words in the videos you processed. Every quote is checked again, word for word, before you see it. The AI summary's meaning is not checked, so read the quotes.</p>
 
 <!-- How it works: what you press, which program runs, which files are read or written, what you see. -->
 <svg viewBox="0 0 1000 330" role="img" aria-label="How a question is answered">
@@ -142,7 +143,7 @@ function show(r) {
     }
     out.append(box);
   } else {
-    out.append(el("p", {}, el("span", { class: "label ai" }, "AI summary"), "every line cites quotes below that code re-checked"));
+    out.append(el("p", {}, el("span", { class: "label ai" }, "AI summary"), "the quotes it cites were checked by code; its meaning was not"));
     const ul = el("ul", { class: "summary" });
     for (const l of r.lines) {
       const li = el("li", {}, l.text, " ");
@@ -159,6 +160,7 @@ function show(r) {
       out.append(el("div", { class: "q", id: `q${q.n}` },
         el("div", { class: "meta" }, `[${q.n}] ${q.date} · ${q.title} · at ${q.at}`),
         el("blockquote", {}, `“${q.quote}”`),
+        q.warning ? el("div", { class: "warning" }, `May be reversed: ${q.warning}. The AI's note says: ${q.claim}`) : "",
         el("a", { href: q.link, target: "_blank", rel: "noopener" }, `Watch at ${q.at} ↗`)));
     }
   }
